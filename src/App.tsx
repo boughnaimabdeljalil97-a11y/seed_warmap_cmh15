@@ -15,12 +15,13 @@ import {
   Columns,
   Ban,
   Search,
-  Download
+  Download,
+  Mail
 } from 'lucide-react';
 
 // --- Types ---
 
-type ProcessingMode = 'distribution' | 'flatten' | 'reorganize' | 'divide';
+type ProcessingMode = 'distribution' | 'flatten' | 'reorganize' | 'divide' | 'generate-froms';
 
 interface DivideProfileEntry {
   tagName: string;
@@ -937,6 +938,45 @@ export default function App() {
   const [divideResult, setDivideResult] = useState<DivideResultData | null>(null);
   const [isDivideProcessing, setIsDivideProcessing] = useState(false);
 
+  // Generate Froms State
+  const [generateFromsInput, setGenerateFromsInput] = useState('');
+  const [generateFromsOutput, setGenerateFromsOutput] = useState('');
+
+  const handleGenerateFroms = () => {
+    if (!generateFromsInput.trim()) {
+      showToast("Please paste email addresses first!", "error");
+      return;
+    }
+    const lines = generateFromsInput.split(/\r?\n/);
+    const emails = lines
+      .map(line => line.trim())
+      .filter(line => line.length > 0);
+    
+    if (emails.length === 0) {
+      showToast("No valid email addresses found!", "error");
+      return;
+    }
+
+    const query = `from:(${emails.join(' OR ')}) received:today isread:no`;
+    setGenerateFromsOutput(query);
+    showToast("Outlook search query generated successfully!", "success");
+  };
+
+  const handleCopyFromsOutput = () => {
+    if (!generateFromsOutput) {
+      showToast("No generated query to copy!", "error");
+      return;
+    }
+    navigator.clipboard.writeText(generateFromsOutput);
+    showToast("Outlook search query copied to clipboard!", "success");
+  };
+
+  const handleClearFroms = () => {
+    setGenerateFromsInput('');
+    setGenerateFromsOutput('');
+    showToast("Fields cleared!", "info");
+  };
+
   // Enhanced UI/UX State
   const [searchQuery, setSearchQuery] = useState('');
   const [forceDropsState, setForceDropsState] = useState<'expand' | 'collapse' | null>(null);
@@ -1269,7 +1309,7 @@ export default function App() {
       </header>
 
       {/* Global Input Section */}
-      {mode !== 'divide' && (
+      {mode !== 'divide' && mode !== 'generate-froms' && (
         <section className="bg-zinc-900/30 border border-zinc-800 rounded-xl p-6 relative overflow-hidden backdrop-blur-sm mb-8">
           <div className="absolute top-0 right-0 p-4 pointer-events-none">
             <Play className="w-32 h-32 text-zinc-800/10" />
@@ -1392,6 +1432,13 @@ export default function App() {
             >
               <Columns className="w-3.5 h-3.5 shrink-0" />
               Divide
+            </button>
+            <button
+              onClick={() => { setMode('generate-froms'); setSearchQuery(''); }}
+              className={`flex items-center justify-center gap-2 px-4.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all flex-1 lg:flex-none ${mode === 'generate-froms' ? 'bg-blue-600 text-white shadow-md' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/60'}`}
+            >
+              <Mail className="w-3.5 h-3.5 shrink-0" />
+              Generate Froms
             </button>
           </div>
 
@@ -1669,7 +1716,7 @@ export default function App() {
               )}
             </AnimatePresence>
           </motion.div>
-        ) : (
+        ) : mode === 'divide' ? (
           <motion.div
             key="divide-view"
             initial={{ opacity: 0, x: 10 }}
@@ -1822,7 +1869,122 @@ export default function App() {
               )}
             </AnimatePresence>
           </motion.div>
-        )}
+        ) : mode === 'generate-froms' ? (
+          <motion.div
+            key="generate-froms-view"
+            initial={{ opacity: 0, x: 10 }}
+            animate={{ opacity: 1, x: 0 }}
+            className="space-y-8"
+          >
+            {/* Input & Config Section */}
+            <section className="bg-zinc-900/30 border border-zinc-800 rounded-xl p-8 backdrop-blur-sm shadow-xl relative overflow-hidden">
+              <div className="absolute top-0 right-0 p-4 pointer-events-none">
+                <Mail className="w-32 h-32 text-zinc-800/10" />
+              </div>
+              
+              <div className="flex flex-col gap-6">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)]" />
+                  <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Generate Froms Configuration</h2>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                  {/* Input Column */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Mail className="w-4 h-4 text-zinc-500" />
+                        <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Email Addresses</label>
+                      </div>
+                      {generateFromsInput && (
+                        <span className="text-[10px] font-mono text-zinc-650 font-bold uppercase">
+                          {generateFromsInput.split('\n').filter(l => l.trim()).length} Lines
+                        </span>
+                      )}
+                    </div>
+                    
+                    <textarea
+                      value={generateFromsInput}
+                      onChange={(e) => setGenerateFromsInput(e.target.value)}
+                      placeholder="Paste email addresses here..."
+                      className="w-full h-64 bg-zinc-950 border border-zinc-800 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-750 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all resize-none shadow-inner"
+                    />
+                  </div>
+
+                  {/* Output Column */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Terminal className="w-4 h-4 text-zinc-500" />
+                        <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Outlook Search Query Output</label>
+                      </div>
+                      {generateFromsOutput && (
+                        <span className="text-[10px] font-mono text-blue-500 font-bold uppercase animate-pulse">
+                          Query Ready
+                        </span>
+                      )}
+                    </div>
+
+                    <textarea
+                      value={generateFromsOutput}
+                      readOnly
+                      placeholder="Generated Outlook query will appear here..."
+                      className="w-full h-64 bg-zinc-950 border border-zinc-850 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-750 focus:outline-none focus:border-zinc-800 focus:ring-0 transition-all resize-none shadow-inner"
+                    />
+                  </div>
+                </div>
+
+                {/* Control Actions */}
+                <div className="flex flex-wrap justify-center gap-4 pt-4 select-none">
+                  {/* Generate Button */}
+                  <button
+                    onClick={handleGenerateFroms}
+                    disabled={!generateFromsInput.trim()}
+                    className={`
+                      px-12 py-4 rounded-xl flex items-center gap-3 font-display font-bold text-lg transition-all
+                      ${!generateFromsInput.trim() 
+                        ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed' 
+                        : 'bg-blue-600 hover:bg-blue-500 text-white shadow-xl shadow-blue-600/30 active:scale-[0.98]'}
+                    `}
+                  >
+                    <Play className="w-5 h-5 fill-current" />
+                    GENERATE
+                  </button>
+
+                  {/* Copy Button */}
+                  <button
+                    onClick={handleCopyFromsOutput}
+                    disabled={!generateFromsOutput}
+                    className={`
+                      px-8 py-4 rounded-xl flex items-center gap-2 font-display font-bold text-sm transition-all border
+                      ${!generateFromsOutput 
+                        ? 'bg-zinc-900 border-zinc-850 text-zinc-600 cursor-not-allowed' 
+                        : 'bg-zinc-900 border-zinc-800 hover:border-zinc-300 text-white shadow-lg active:scale-[0.98]'}
+                    `}
+                  >
+                    <ClipboardCopy className="w-4 h-4" />
+                    COPY QUERY
+                  </button>
+
+                  {/* Clear Button */}
+                  <button
+                    onClick={handleClearFroms}
+                    disabled={!generateFromsInput && !generateFromsOutput}
+                    className={`
+                      px-8 py-4 rounded-xl flex items-center gap-2 font-display font-bold text-sm transition-all border
+                      ${(!generateFromsInput && !generateFromsOutput)
+                        ? 'bg-zinc-900 border-zinc-855 text-zinc-600 cursor-not-allowed'
+                        : 'bg-zinc-900 border-zinc-800 hover:border-red-900/50 hover:bg-red-950/20 text-zinc-400 hover:text-red-400'}
+                    `}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    CLEAR ALL
+                  </button>
+                </div>
+              </div>
+            </section>
+          </motion.div>
+        ) : null}
       </div>
 
       <footer className="mt-16 pt-8 border-t border-zinc-900 flex justify-between items-center text-[10px] font-mono text-zinc-700 uppercase tracking-widest">
