@@ -21,17 +21,7 @@ import {
 
 // --- Types ---
 
-type ProcessingMode = 'distribution' | 'flatten' | 'reorganize' | 'divide' | 'generate-froms';
-
-interface DivideProfileEntry {
-  tagName: string;
-  profileNumber: number;
-  id: string;
-}
-
-interface DivideResultData {
-  [tagName: string]: DivideProfileEntry[];
-}
+type ProcessingMode = 'distribution' | 'flatten' | 'reorganize' | 'generate-froms';
 
 interface ReorganizedEntry {
   number: string;
@@ -292,142 +282,6 @@ function format_output(result: DistributedData): DistributedData {
   return result;
 }
 
-/**
- * Utility to parse intervals mapping horizontally.
- */
-function parse_intervals(intervalsInput: string): { [tagName: string]: { min: number; max: number } } {
-  const lines = intervalsInput.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-  const mapping: { [tagName: string]: { min: number; max: number } } = {};
-  if (lines.length < 2) return mapping;
-
-  const splitTags = lines[0].includes('\t') ? lines[0].split('\t') : lines[0].split(/\s+/);
-  const splitIntervals = lines[1].includes('\t') ? lines[1].split('\t') : lines[1].split(/\s+/);
-
-  const tags = splitTags.map(t => t.trim()).filter(t => t.length > 0);
-  const intervals = splitIntervals.map(i => i.trim()).filter(i => i.length > 0);
-
-  for (let idx = 0; idx < Math.min(tags.length, intervals.length); idx++) {
-    const tagName = tags[idx];
-    const intervalStr = intervals[idx];
-    const match = intervalStr.match(/^(\d+)-(\d+)$/);
-    if (match) {
-      const min = parseInt(match[1], 10);
-      const max = parseInt(match[2], 10);
-      mapping[tagName] = { min, max };
-    }
-  }
-  return mapping;
-}
-
-/**
- * Main logical processing function for Divide Tags feature.
- */
-function process_divide_tags(sessionData: string, intervalsData: string): DivideResultData {
-  const result: DivideResultData = {};
-  const intervalMapping = parse_intervals(intervalsData);
-  
-  const lines = sessionData.split(/\r?\n/);
-  const lineRegex = /(\S+)\s+(\d+)\s+(\[[^\]]+\])/;
-  
-  const entriesByTag: { [tag: string]: { tagName: string; profileNumber: number; id: string }[] } = {};
-  
-  lines.forEach(line => {
-    const trimmed = line.trim();
-    if (!trimmed) return;
-    const match = trimmed.match(lineRegex);
-    if (match) {
-      const [_, tagName, numStr, id] = match;
-      const profileNumber = parseInt(numStr, 10);
-      if (!entriesByTag[tagName]) {
-        entriesByTag[tagName] = [];
-      }
-      entriesByTag[tagName].push({ tagName, profileNumber, id });
-    }
-  });
-
-  Object.keys(entriesByTag).forEach(tagName => {
-    const profiles = entriesByTag[tagName];
-    profiles.sort((a, b) => a.profileNumber - b.profileNumber);
-    
-    const interval = intervalMapping[tagName];
-    if (interval) {
-      const filtered = profiles.filter(p => p.profileNumber >= interval.min && p.profileNumber <= interval.max);
-      if (filtered.length > 0) {
-        result[tagName] = filtered;
-      }
-    } else {
-      result[tagName] = profiles;
-    }
-  });
-
-  return result;
-}
-
-/**
- * String formatter for results to be copied.
- */
-function format_divide_output(data: DivideResultData): string {
-  const parts: string[] = [];
-  const tagNames = Object.keys(data);
-  
-  tagNames.forEach(tagName => {
-    const profiles = data[tagName];
-    const sortedProfiles = [...profiles].sort((a, b) => a.profileNumber - b.profileNumber);
-    const profileLines = sortedProfiles.map(p => `${p.tagName}\t${p.profileNumber}\t${p.id}`).join('\n');
-    if (profileLines) {
-      parts.push(profileLines);
-    }
-  });
-  
-  return parts.join('\n');
-}
-
-/**
- * Formats divided data horizontally specifically for pasting into Google Sheets or Excel.
- * Each tag occupies exactly 3 columns: Tag Name | Profile Number | Profile ID
- * Sorted in the strict ordered sequence of 8 predefined tags.
- * Outputs ONLY raw data rows without any headers, column labels, empty separators, or totals.
- */
-function format_divide_sheets_output(data: DivideResultData): string {
-  const FIXED_TAGS_ORDER = [
-    'CMH15_SNDS',
-    'CMH15_Connect_fresh',
-    'CMH15_CONNECT_hotmail',
-    'CMH15_hotmail_2',
-    'CMH15_hotmail_3',
-    'CMH15_hotmail_4',
-    'CMH15_warmup_1',
-    'CMH15_warmup_2'
-  ];
-
-  const sortedData: { [tagName: string]: DivideProfileEntry[] } = {};
-  FIXED_TAGS_ORDER.forEach(tagName => {
-    const list = data[tagName] || [];
-    sortedData[tagName] = [...list].sort((a, b) => a.profileNumber - b.profileNumber);
-  });
-
-  const lines: string[] = [];
-
-  // Aligned rows based on index
-  const maxProfilesCount = Math.max(...FIXED_TAGS_ORDER.map(tagName => sortedData[tagName].length), 0);
-  if (maxProfilesCount === 0) return "";
-
-  for (let v = 0; v < maxProfilesCount; v++) {
-    const rowCells: string[] = [];
-    FIXED_TAGS_ORDER.forEach(tagName => {
-      const profile = sortedData[tagName][v];
-      if (profile) {
-        rowCells.push(profile.tagName, String(profile.profileNumber), profile.id);
-      } else {
-        rowCells.push("", "", "");
-      }
-    });
-    lines.push(rowCells.join('\t'));
-  }
-
-  return lines.join('\n');
-}
-
 const getSessionCategory = (name: string) => {
   const lower = name.toLowerCase();
   if (lower.includes('yahoo')) {
@@ -448,83 +302,7 @@ const getSessionCategory = (name: string) => {
   return { label: 'Default', colorClass: 'bg-zinc-500', textClass: 'text-zinc-500', borderClass: 'border-zinc-800 bg-zinc-950/20' };
 };
 
-const DivideResultDisplay: React.FC<{ 
-  data: DivideResultData;
-  searchQuery?: string;
-  onShowToast?: (msg: string, type?: 'success' | 'info' | 'error') => void;
-}> = ({ data, searchQuery, onShowToast }) => {
-  const filteredData = Object.entries(data).filter(([tagName]) => {
-    if (!searchQuery) return true;
-    return tagName.toLowerCase().includes(searchQuery.toLowerCase());
-  });
 
-  return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-      {filteredData.map(([tagName, profilesVal]) => {
-        const profiles = profilesVal as DivideProfileEntry[];
-        const sortedProfiles = [...profiles].sort((a, b) => a.profileNumber - b.profileNumber);
-        const category = getSessionCategory(tagName);
-        
-        return (
-          <div key={tagName} className="relative bg-zinc-900/40 border border-zinc-800 rounded-xl overflow-hidden backdrop-blur-sm group/card">
-            <div className={`absolute left-0 top-1/4 bottom-1/4 w-1 rounded-r-md ${category.colorClass} opacity-80`} />
-            <div className="p-4 border-b border-zinc-800 bg-zinc-800/30 flex items-center justify-between pl-5">
-              <div className="flex items-center gap-2">
-                <span className="font-display font-semibold text-zinc-200 tracking-tight">{tagName}</span>
-                <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${category.borderClass} ${category.textClass} uppercase font-bold`}>
-                  {category.label}
-                </span>
-                <span className="text-[10px] bg-zinc-800 text-zinc-500 px-1.5 py-0.5 rounded font-mono">
-                  {profiles.length} Profiles
-                </span>
-              </div>
-              <DivideGroupCopyBtn tagName={tagName} profiles={profiles} onShowToast={onShowToast} />
-            </div>
-            
-            <div className="p-4 max-h-72 overflow-y-auto custom-scrollbar font-mono text-[11px] space-y-1 pl-5">
-              {sortedProfiles.map((p, i) => (
-                <div key={i} className="flex gap-4 py-1.5 border-b border-zinc-800/50 last:border-0 group">
-                  <span className="text-zinc-600 w-8 text-right flex-shrink-0">{p.profileNumber}</span>
-                  <span className="text-zinc-350 truncate flex-1 font-semibold">{p.tagName}</span>
-                  <span className="text-blue-400 font-medium flex-shrink-0 group-hover:text-blue-300 transition-colors uppercase tracking-tight font-mono">{p.id}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
-const DivideGroupCopyBtn: React.FC<{ 
-  tagName: string; 
-  profiles: DivideProfileEntry[];
-  onShowToast?: (msg: string, type?: 'success' | 'info' | 'error') => void;
-}> = ({ tagName, profiles, onShowToast }) => {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = () => {
-    const sortedProfiles = [...profiles].sort((a, b) => a.profileNumber - b.profileNumber);
-    const profileLines = sortedProfiles.map(p => `${p.tagName}\t${p.profileNumber}\t${p.id}`).join('\n');
-    navigator.clipboard.writeText(profileLines);
-    setCopied(true);
-    if (onShowToast) {
-      onShowToast(`Group "${tagName}" successfully copied!`, 'success');
-    }
-    setTimeout(() => setCopied(false), 1500);
-  };
-
-  return (
-    <button 
-      onClick={handleCopy} 
-      title="Copy this group"
-      className={`p-1.5 rounded transition-colors ${copied ? 'text-emerald-400 bg-emerald-500/10' : 'text-zinc-500 hover:text-blue-400 hover:bg-zinc-800'}`}
-    >
-      <ClipboardCopy className="w-4 h-4" />
-    </button>
-  );
-};
 
 // --- UI Components ---
 
@@ -912,6 +690,65 @@ const SessionCopyIcon: React.FC<{
   );
 };
 
+/**
+ * Parse Missing Proxy Report text to extract session name and profile IDs.
+ */
+function parse_missing_proxy_report(reportText: string): { sessionName: string, profileIds: string[] }[] {
+  const result: { sessionName: string, profileIds: string[] }[] = [];
+  if (!reportText.trim()) return result;
+  
+  const lines = reportText.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const profilesMatch = line.match(/\(([\d,]+)\)/);
+    const listMatch = line.match(/in list\s+(\S+)/);
+    
+    if (profilesMatch && listMatch) {
+      const profileIds = profilesMatch[1].split(',').map(p => p.trim()).filter(p => p.length > 0);
+      let sessionName = listMatch[1].trim();
+      sessionName = sessionName.replace(/[^\w-].*$/, '');
+      if (sessionName && profileIds.length > 0) {
+        result.push({ sessionName, profileIds });
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Assigns proxies to missing profiles in report.
+ */
+function process_proxy_repair(report: string, proxies: string[]): string {
+  const parsed = parse_missing_proxy_report(report);
+  if (parsed.length === 0) return '';
+
+  const assignments: { profileId: string; sessionName: string }[] = [];
+  parsed.forEach(item => {
+    item.profileIds.forEach(profileId => {
+      assignments.push({ profileId, sessionName: item.sessionName });
+    });
+  });
+
+  if (assignments.length === 0) return '';
+
+  let chosenProxies: string[] = [];
+  if (proxies.length > 0) {
+    const shuffledProxies = [...proxies].sort(() => Math.random() - 0.5);
+    if (shuffledProxies.length >= assignments.length) {
+      chosenProxies = shuffledProxies.slice(0, assignments.length);
+    } else {
+      chosenProxies = assignments.map((_, idx) => shuffledProxies[idx % shuffledProxies.length]);
+    }
+  }
+
+  const lines = assignments.map((assignment, idx) => {
+    const proxy = chosenProxies[idx] || '';
+    return `${assignment.profileId}#${assignment.sessionName}#${proxy}`;
+  });
+
+  return lines.join('\n');
+}
+
 interface Toast {
   id: string;
   message: string;
@@ -931,12 +768,8 @@ export default function App() {
   const [distResult, setDistResult] = useState<DistributedData | null>(null);
   const [flatResult, setFlatResult] = useState<string[] | null>(null);
   const [reorgResult, setReorgResult] = useState<ReorganizedData | null>(null);
-
-  // Divide State
-  const [divideInput, setDivideInput] = useState('');
-  const [divideIntervals, setDivideIntervals] = useState('');
-  const [divideResult, setDivideResult] = useState<DivideResultData | null>(null);
-  const [isDivideProcessing, setIsDivideProcessing] = useState(false);
+  const [missingProxyReport, setMissingProxyReport] = useState('');
+  const [proxyRepairResult, setProxyRepairResult] = useState('');
 
   // Generate Froms State
   const [generateFromsInput, setGenerateFromsInput] = useState('');
@@ -990,43 +823,8 @@ export default function App() {
     }, 3000);
   };
 
-  const handleGenerateDivide = () => {
-    if (!divideInput.trim() || !divideIntervals.trim()) return;
-    setIsDivideProcessing(true);
-    setTimeout(() => {
-      try {
-        const result = process_divide_tags(divideInput, divideIntervals);
-        setDivideResult(result);
-        showToast("Divider calculations loaded!", "success");
-      } catch (error) {
-        console.error("Divide error:", error);
-        showToast("Failed to divide tags. Check console for details.", "error");
-      } finally {
-        setIsDivideProcessing(false);
-      }
-    }, 400);
-  };
-
-  const handleCopyDivideOutput = () => {
-    if (!divideResult) return;
-    const text = format_divide_output(divideResult);
-    navigator.clipboard.writeText(text);
-    showToast("Divided output text copied successfully!", "success");
-  };
-
-  const [copiedSheets, setCopiedSheets] = useState(false);
-
-  const handleCopyDivideSheets = () => {
-    if (!divideResult) return;
-    const text = format_divide_sheets_output(divideResult);
-    navigator.clipboard.writeText(text);
-    setCopiedSheets(true);
-    showToast("Copied to clipboard for Google Sheets!", "success");
-    setTimeout(() => setCopiedSheets(false), 2000);
-  };
-
   const handleGenerateAll = () => {
-    if (!globalInput.trim()) return;
+    if (!globalInput.trim() && !missingProxyReport.trim()) return;
     
     setIsProcessing(true);
     
@@ -1038,18 +836,6 @@ export default function App() {
     // Process everything sequentially with a slight delay for better UX "feel"
     setTimeout(() => {
       try {
-        // 1. Process Distribution
-        const rawData = parse_input(globalInput);
-        const grouped = group_sessions(rawData);
-        const distributed = split_into_23_hours(grouped);
-        const final = format_output(distributed);
-        setDistResult(final);
-
-        // 2. Process Flatten (Tags)
-        const ids = extract_ids(globalInput);
-        setFlatResult(ids);
-
-        // 3. Process Reorganize
         const excludedProxies = extract_excluded_proxies(excludedProxyInput);
         let filteredProxies = proxies;
         if (excludedProxies.size > 0) {
@@ -1057,8 +843,35 @@ export default function App() {
           setProxyInput(filteredProxies.join('\n'));
         }
 
-        const reorgData = parse_reorganize(globalInput, filteredProxies);
-        setReorgResult(reorgData);
+        // 1. Process Distribution
+        if (globalInput.trim()) {
+          const rawData = parse_input(globalInput);
+          const grouped = group_sessions(rawData);
+          const distributed = split_into_23_hours(grouped);
+          const final = format_output(distributed);
+          setDistResult(final);
+
+          // 2. Process Flatten (Tags)
+          const ids = extract_ids(globalInput);
+          setFlatResult(ids);
+
+          // 3. Process Reorganize
+          const reorgData = parse_reorganize(globalInput, filteredProxies);
+          setReorgResult(reorgData);
+        } else {
+          setDistResult(null);
+          setFlatResult(null);
+          setReorgResult(null);
+        }
+
+        // 4. Process Proxy Repair
+        if (missingProxyReport.trim()) {
+          const repairResult = process_proxy_repair(missingProxyReport, filteredProxies);
+          setProxyRepairResult(repairResult);
+        } else {
+          setProxyRepairResult('');
+        }
+
         showToast("All sessions generated successfully!", "success");
 
       } catch (error) {
@@ -1078,8 +891,6 @@ export default function App() {
       resultToExport = flatResult;
     } else if (mode === 'reorganize' && reorgResult) {
       resultToExport = reorgResult;
-    } else if (mode === 'divide' && divideResult) {
-      resultToExport = divideResult;
     }
 
     if (!resultToExport) {
@@ -1103,18 +914,24 @@ export default function App() {
       text = JSON.stringify(distResult, null, 2);
     } else if (mode === 'flatten' && flatResult) {
       text = flatResult.join('\n');
-    } else if (mode === 'reorganize' && reorgResult) {
-      const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
-      text = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
-    } else if (mode === 'divide' && divideResult) {
-      text = format_divide_output(divideResult);
+    } else if (mode === 'reorganize') {
+      if (reorgResult && proxyRepairResult) {
+        const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
+        const mainText = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
+        text = `--- REORGANIZED RECORDS ---\n${mainText}\n\n--- PROXY REPAIR ASSIGNMENTS ---\n${proxyRepairResult}`;
+      } else if (reorgResult) {
+        const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
+        text = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
+      } else if (proxyRepairResult) {
+        text = proxyRepairResult;
+      }
     }
-
+ 
     if (!text) {
       showToast("No data available to export!", "error");
       return;
     }
-
+ 
     const blob = new Blob([text], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1124,7 +941,7 @@ export default function App() {
     URL.revokeObjectURL(url);
     showToast("TXT file exported successfully!", "success");
   };
-
+ 
   const handleExportCSV = () => {
     let text = "";
     if (mode === 'distribution' && distResult) {
@@ -1142,21 +959,31 @@ export default function App() {
       text = rows.join('\n');
     } else if (mode === 'flatten' && flatResult) {
       text = "Tag ID\n" + flatResult.join('\n');
-    } else if (mode === 'reorganize' && reorgResult) {
-      const rows = ["Number,SessionName,ProxyIP,ProfileID"];
-      (Object.values(reorgResult) as ReorganizedEntry[][]).flat().forEach(e => {
-        rows.push(`"${e.number}","${e.name}","${e.proxy || ''}","${e.id}"`);
-      });
+    } else if (mode === 'reorganize') {
+      const rows = [];
+      if (reorgResult) {
+        rows.push("Type,Number/Profile,SessionName,ProxyIP,ProfileID");
+        (Object.values(reorgResult) as ReorganizedEntry[][]).flat().forEach(e => {
+          rows.push(`"Reorganized","${e.number}","${e.name}","${e.proxy || ''}","${e.id}"`);
+        });
+      }
+      if (proxyRepairResult) {
+        if (rows.length === 0) {
+          rows.push("Type,Number/Profile,SessionName,ProxyIP,ProfileID");
+        }
+        proxyRepairResult.split('\n').forEach(line => {
+          const [profile, session, proxy] = line.split('#');
+          rows.push(`"Repair","${profile}","${session}","${proxy || ''}",""`);
+        });
+      }
       text = rows.join('\n');
-    } else if (mode === 'divide' && divideResult) {
-      text = format_divide_sheets_output(divideResult).replace(/\t/g, ',');
     }
-
+ 
     if (!text) {
       showToast("No data available to export!", "error");
       return;
     }
-
+ 
     const blob = new Blob([text], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1166,31 +993,36 @@ export default function App() {
     URL.revokeObjectURL(url);
     showToast("CSV file exported successfully!", "success");
   };
-
+ 
   const handleClear = () => {
     setGlobalInput('');
     setExcludedProxyInput('');
     setDistResult(null);
     setFlatResult(null);
     setReorgResult(null);
-    setDivideInput('');
-    setDivideIntervals('');
-    setDivideResult(null);
+    setMissingProxyReport('');
+    setProxyRepairResult('');
     setSearchQuery('');
     showToast("All fields and results cleared!", "info");
   };
-
+ 
   const handleCopyResult = () => {
     let copiedText = "";
     if (mode === 'distribution' && distResult) {
       copiedText = JSON.stringify(distResult, null, 2);
     } else if (mode === 'flatten' && flatResult) {
       copiedText = flatResult.join('\n');
-    } else if (mode === 'reorganize' && reorgResult) {
-      const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
-      copiedText = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
-    } else if (mode === 'divide' && divideResult) {
-      copiedText = format_divide_output(divideResult);
+    } else if (mode === 'reorganize') {
+      if (reorgResult && proxyRepairResult) {
+        const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
+        const mainText = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
+        copiedText = `${mainText}\n\n${proxyRepairResult}`;
+      } else if (reorgResult) {
+        const all = (Object.values(reorgResult) as ReorganizedEntry[][]).flat();
+        copiedText = all.map(e => e.proxy ? `${e.number}#${e.name}#${e.proxy}` : `${e.number}#${e.name}`).join('\n');
+      } else if (proxyRepairResult) {
+        copiedText = proxyRepairResult;
+      }
     }
 
     if (copiedText) {
@@ -1226,9 +1058,6 @@ export default function App() {
       totalProfiles = Object.values(reorgResult).flat().length;
       const parsed = parse_input(globalInput);
       totalDrops = new Set(parsed.map(p => p.dropName)).size;
-    } else if (mode === 'divide' && divideResult) {
-      totalSessions = Object.keys(divideResult).length;
-      totalProfiles = Object.values(divideResult).flat().length;
     }
 
     const totalProxies = proxyInput.split('\n').filter(p => p.trim()).length;
@@ -1280,7 +1109,7 @@ export default function App() {
         </div>
 
         <div className="flex gap-2">
-          {((mode === 'distribution' && distResult) || (mode === 'flatten' && flatResult) || (mode === 'reorganize' && reorgResult) || (mode === 'divide' && divideResult)) && (
+          {((mode === 'distribution' && distResult) || (mode === 'flatten' && flatResult) || (mode === 'reorganize' && reorgResult)) && (
             <>
               <button 
                 onClick={handleExportJSON}
@@ -1309,7 +1138,7 @@ export default function App() {
       </header>
 
       {/* Global Input Section */}
-      {mode !== 'divide' && mode !== 'generate-froms' && (
+      {mode !== 'generate-froms' && (
         <section className="bg-zinc-900/30 border border-zinc-800 rounded-xl p-6 relative overflow-hidden backdrop-blur-sm mb-8">
           <div className="absolute top-0 right-0 p-4 pointer-events-none">
             <Play className="w-32 h-32 text-zinc-800/10" />
@@ -1352,52 +1181,7 @@ export default function App() {
         </section>
       )}
 
-      {/* SaaS Dashboard Summary Bar (Requirement 1 & 10) */}
-      {(() => {
-        const stats = getSummaryStats();
-        const hasResult = !!(distResult || flatResult || reorgResult || divideResult);
-        if (!hasResult) return null;
-        return (
-          <section className="bg-zinc-950/25 border border-zinc-900/80 rounded-2xl p-6 mb-8 backdrop-blur-sm shadow-sm transition-all">
-            <div className="flex items-center gap-2 mb-4">
-              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse" />
-              <span className="text-[10px] font-mono font-bold text-zinc-400 uppercase tracking-widest leading-none">Workspace Statistics & System health</span>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-              {/* Card 1: Total Sessions */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all">
-                <div className="text-[10px] font-mono font-medium text-zinc-500 uppercase tracking-wider">Total Sessions</div>
-                <div className="text-2xl font-display font-light text-zinc-200 tracking-tight mt-1.5">{stats.totalSessions}</div>
-              </div>
-              {/* Card 2: Total Profiles */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all">
-                <div className="text-[10px] font-mono font-medium text-zinc-500 uppercase tracking-wider">Total Profiles</div>
-                <div className="text-2xl font-display font-light text-zinc-200 tracking-tight mt-1.5">{stats.totalProfiles}</div>
-              </div>
-              {/* Card 3: Total Batches */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all">
-                <div className="text-[10px] font-mono font-medium text-zinc-500 uppercase tracking-wider">Total Batches</div>
-                <div className="text-2xl font-display font-light text-zinc-200 tracking-tight mt-1.5">{stats.totalDrops || "—"}</div>
-              </div>
-              {/* Card 4: Proxy Status: Total */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all">
-                <div className="text-[10px] font-mono font-medium text-zinc-500 uppercase tracking-wider">Total Proxies</div>
-                <div className="text-2xl font-display font-light text-zinc-200 tracking-tight mt-1.5">{stats.totalProxies}</div>
-              </div>
-              {/* Card 5: Proxy Status: Excluded */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all">
-                <div className="text-[10px] font-mono font-medium text-rose-500/70 uppercase tracking-wider">Excluded Proxies</div>
-                <div className="text-2xl font-display font-light text-rose-400 tracking-tight mt-1.5">{stats.excludedProxies}</div>
-              </div>
-              {/* Card 6: Proxy Status: Used */}
-              <div className="bg-zinc-900/15 border border-zinc-900/60 p-4 rounded-xl hover:border-zinc-800/85 hover:bg-zinc-900/20 transition-all col-span-2 md:col-span-1">
-                <div className="text-[10px] font-mono font-medium text-emerald-500/70 uppercase tracking-wider">Available Proxies</div>
-                <div className="text-2xl font-display font-light text-emerald-400 tracking-tight mt-1.5">{stats.remainingProxies}</div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
+      {/* SaaS Dashboard Summary Bar removed as requested */}
 
       {/* Sticky Action Bar & Control Centre (Requirement 3 & 4 & 6) */}
       <div className="sticky top-0 z-40 bg-zinc-950/85 backdrop-blur-md border border-zinc-900 py-3.5 mb-8 -mx-4 px-4 md:-mx-8 md:px-8 shadow-xl rounded-xl">
@@ -1425,13 +1209,6 @@ export default function App() {
             >
               <Activity className="w-3.5 h-3.5 shrink-0" />
               Reorganize
-            </button>
-            <button
-              onClick={() => { setMode('divide'); setSearchQuery(''); }}
-              className={`flex items-center justify-center gap-2 px-4.5 py-2 rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all flex-1 lg:flex-none ${mode === 'divide' ? 'bg-blue-600 text-white shadow-md' : 'text-zinc-500 hover:text-zinc-300 hover:bg-zinc-900/60'}`}
-            >
-              <Columns className="w-3.5 h-3.5 shrink-0" />
-              Divide
             </button>
             <button
               onClick={() => { setMode('generate-froms'); setSearchQuery(''); }}
@@ -1483,7 +1260,7 @@ export default function App() {
             )}
 
             {/* Export Section Buttons (Requirement 5 & 8: CSV/TXT/JSON formats) */}
-            {((mode === 'distribution' && distResult) || (mode === 'flatten' && flatResult) || (mode === 'reorganize' && reorgResult) || (mode === 'divide' && divideResult)) && (
+            {((mode === 'distribution' && distResult) || (mode === 'flatten' && flatResult) || (mode === 'reorganize' && reorgResult)) && (
               <div className="flex bg-zinc-900/60 border border-zinc-850 rounded-xl p-1 gap-1 w-full sm:w-auto shrink-0 justify-center select-none font-semibold">
                 <button
                   onClick={handleExportTXT}
@@ -1620,6 +1397,31 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Missing Proxy Report */}
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Mail className="w-4 h-4 text-indigo-400" />
+                      <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Missing Proxy Report (Optional)</label>
+                    </div>
+                    {missingProxyReport && (
+                      <span className="text-[10px] font-mono text-indigo-400 font-bold">
+                        {(() => {
+                          const parsed = parse_missing_proxy_report(missingProxyReport);
+                          const totalProfiles = parsed.reduce((sum, item) => sum + item.profileIds.length, 0);
+                          return `${parsed.length} SESSIONS, ${totalProfiles} PROFILES`;
+                        })()} DETECTED
+                      </span>
+                    )}
+                  </div>
+                  <textarea
+                    value={missingProxyReport}
+                    onChange={(e) => setMissingProxyReport(e.target.value)}
+                    placeholder="The selected profiles (470,473,491) in list CMH15_hotmail_2 (#861) do not have assigned proxies..."
+                    className="w-full h-32 bg-zinc-950 border border-zinc-800 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-700 focus:outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/20 transition-all resize-none shadow-inner"
+                  />
+                </div>
+
                  {/* Proxy Input */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -1628,7 +1430,7 @@ export default function App() {
                       <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Proxy Input (Optional)</label>
                     </div>
                     {proxyInput && (
-                      <span className="text-[10px] font-mono text-zinc-600">
+                      <span className="text-[10px] font-mono text-zinc-650 font-bold">
                         {proxyInput.split('\n').filter(p => p.trim()).length} PROXIES
                       </span>
                     )}
@@ -1649,7 +1451,7 @@ export default function App() {
                       <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Excluded / Overused Proxies (Optional)</label>
                     </div>
                     {excludedProxyInput && (
-                      <span className="text-[10px] font-mono text-rose-500">
+                      <span className="text-[10px] font-mono text-rose-500 font-bold">
                         {(() => {
                           const count = new Set();
                           const matches = excludedProxyInput.match(/\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+\b/g);
@@ -1672,10 +1474,10 @@ export default function App() {
                 <div className="flex justify-center pt-2">
                   <button
                     onClick={handleGenerateAll}
-                    disabled={!globalInput.trim() || isProcessing}
+                    disabled={(!globalInput.trim() && !missingProxyReport.trim()) || isProcessing}
                     className={`
                       px-16 py-4 rounded-xl flex items-center gap-3 font-display font-bold text-xl transition-all select-none
-                      ${!globalInput.trim() || isProcessing 
+                      ${(!globalInput.trim() && !missingProxyReport.trim()) || isProcessing 
                         ? 'bg-zinc-800 text-zinc-655 cursor-not-allowed' 
                         : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-xl shadow-indigo-600/30 active:scale-[0.98]'}
                     `}
@@ -1689,181 +1491,83 @@ export default function App() {
 
             {/* Results Section */}
             <AnimatePresence mode="wait">
-              {reorgResult ? (
-                <motion.section
-                  key="reorg-result"
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-6"
-                >
-                   <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.8)]" />
-                    <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Reorganized Records</h2>
-                  </div>
-                  <ReorganizedResult 
-                    data={reorgResult} 
-                    searchQuery={searchQuery}
-                    onShowToast={showToast}
-                  />
-                </motion.section>
+              {(reorgResult || proxyRepairResult) ? (
+                <div className="space-y-12">
+                  {reorgResult && (
+                    <motion.section
+                      key="reorg-result"
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="space-y-6"
+                    >
+                       <div className="flex items-center gap-2">
+                        <div className="w-2 h-2 rounded-full bg-purple-500 shadow-[0_0_8px_rgba(168,85,247,0.8)]" />
+                        <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Reorganized Records</h2>
+                      </div>
+                      <ReorganizedResult 
+                        data={reorgResult} 
+                        searchQuery={searchQuery}
+                        onShowToast={showToast}
+                      />
+                    </motion.section>
+                  )}
+
+                  {proxyRepairResult && (
+                    <motion.section
+                      key="proxy-repair-result"
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="space-y-6"
+                    >
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-2 h-2 rounded-full bg-indigo-500 shadow-[0_0_8px_rgba(99,102,241,0.8)]" />
+                          <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Proxy Repair Assignments</h2>
+                        </div>
+                        <button
+                          onClick={() => {
+                            navigator.clipboard.writeText(proxyRepairResult);
+                            showToast("Proxy repair assignments copied!", "success");
+                          }}
+                          className="flex items-center gap-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-mono font-bold uppercase tracking-wider transition-all shadow-md active:scale-[0.98]"
+                        >
+                          <ClipboardCopy className="w-3.5 h-3.5" />
+                          Copy Assignments
+                        </button>
+                      </div>
+
+                      <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl overflow-hidden p-6 relative">
+                        <div className="max-h-[400px] overflow-y-auto pr-2 custom-scrollbar font-mono text-xs text-zinc-300">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {proxyRepairResult.split('\n').map((line, index) => {
+                              const [profile, session, proxy] = line.split('#');
+                              return (
+                                <div key={index} className="flex items-center justify-between p-3 bg-zinc-950/60 border border-zinc-850 rounded-lg hover:border-zinc-800 transition-colors">
+                                  <div className="flex items-center gap-3">
+                                    <span className="text-[10px] text-zinc-650 w-5 text-right font-bold">{index + 1}.</span>
+                                    <span className="text-zinc-150 font-bold">{profile}</span>
+                                    <span className="text-zinc-550 font-bold">#</span>
+                                    <span className="text-zinc-450 font-semibold">{session}</span>
+                                  </div>
+                                  {proxy && (
+                                    <span className="text-emerald-400 font-mono text-[10px] bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10 font-bold">
+                                      {proxy}
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    </motion.section>
+                  )}
+                </div>
               ) : (
                 <div className="p-12 border-2 border-dashed border-zinc-800 rounded-xl text-center bg-zinc-900/10">
                   <Activity className="w-12 h-12 text-zinc-800 mx-auto mb-4" />
                   <p className="text-zinc-650 font-medium max-w-sm mx-auto">
-                    Click Generate reorganized above to transform horizontal rows into vertical grouped records with proxies.
-                  </p>
-                </div>
-              )}
-            </AnimatePresence>
-          </motion.div>
-        ) : mode === 'divide' ? (
-          <motion.div
-            key="divide-view"
-            initial={{ opacity: 0, x: 10 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="space-y-12"
-          >
-            {/* Input Section */}
-            <section className="bg-zinc-900/30 border border-zinc-800 rounded-xl p-8 backdrop-blur-sm shadow-xl">
-              <div className="flex flex-col gap-8">
-                <div className="flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.8)]" />
-                  <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Divide Tags Configuration</h2>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  {/* Session Input */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Layers className="w-4 h-4 text-zinc-500" />
-                        <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Session Data</label>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {globalInput && !divideInput && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDivideInput(globalInput);
-                              showToast("Loaded global session input!", "info");
-                            }}
-                            className="text-[9px] font-mono font-bold text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 px-1.5 py-0.5 rounded transition-all"
-                          >
-                            Load Global Session Input
-                          </button>
-                        )}
-                        {divideInput && (
-                          <span className="text-[10px] font-mono text-zinc-600">
-                            {divideInput.split('\n').filter(l => l.trim()).length} RECORDS
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <textarea
-                      value={divideInput}
-                      onChange={(e) => setDivideInput(e.target.value)}
-                      placeholder="CMH15_SNDS	2208	[B4DB7B48FF10353B]&#10;Paste TAG_NAME	PROFILE_NAME	[ID]..."
-                      className="w-full h-48 bg-zinc-950 border border-zinc-800 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-700 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all resize-none shadow-inner"
-                    />
-                  </div>
-
-                  {/* Intervals Input */}
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <Clock className="w-4 h-4 text-zinc-500" />
-                        <label className="text-[10px] font-mono font-black text-zinc-400 uppercase tracking-[0.2em]">Interval Mapping</label>
-                      </div>
-                      {divideIntervals && (
-                        <span className="text-[10px] font-mono text-zinc-600">
-                          {parse_intervals(divideIntervals) ? Object.keys(parse_intervals(divideIntervals)).length : 0} MAPS
-                        </span>
-                      )}
-                    </div>
-                    <textarea
-                      value={divideIntervals}
-                      onChange={(e) => setDivideIntervals(e.target.value)}
-                      placeholder="CMH15_SNDS	CMH15_Connect_fresh&#10;1-234	1-235&#10;Paste intervals horizontally..."
-                      className="w-full h-48 bg-zinc-950 border border-zinc-800 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-700 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all resize-none shadow-inner"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap justify-center gap-4 pt-2 select-none">
-                  <button
-                    onClick={handleGenerateDivide}
-                    disabled={!divideInput.trim() || !divideIntervals.trim() || isDivideProcessing}
-                    className={`
-                      px-12 py-4 rounded-xl flex items-center gap-3 font-display font-bold text-lg transition-all
-                      ${!divideInput.trim() || !divideIntervals.trim() || isDivideProcessing 
-                        ? 'bg-zinc-800 text-zinc-600 cursor-not-allowed' 
-                        : 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-xl shadow-indigo-600/30 active:scale-[0.98]'}
-                    `}
-                  >
-                    {isDivideProcessing ? <Activity className="w-5 h-5 animate-spin" /> : <Play className="w-5 h-5 fill-current" />}
-                    {isDivideProcessing ? 'PROCESSING...' : 'GENERATE DIVIDED'}
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setDivideInput('');
-                      setDivideIntervals('');
-                      setDivideResult(null);
-                      showToast("Division layout cleared!", "info");
-                    }}
-                    className="px-6 py-4 bg-zinc-900 border border-zinc-800 hover:border-red-900/50 hover:bg-red-950/20 text-zinc-400 hover:text-red-400 rounded-xl text-sm font-semibold transition-all flex items-center gap-2"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                    Clear Inputs
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            {/* Results Section */}
-            <AnimatePresence mode="wait">
-              {divideResult ? (
-                <motion.section
-                  key="divide-result"
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="space-y-6"
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)]" />
-                      <h2 className="text-xs font-mono font-bold uppercase tracking-widest text-zinc-400">Divided Results</h2>
-                    </div>
-
-                    <div className="flex gap-2 select-none">
-                      <button
-                        onClick={handleCopyDivideSheets}
-                        className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-sm font-bold uppercase tracking-wider transition-all text-white shadow-md active:scale-[0.98] flex items-center gap-2"
-                      >
-                        <ClipboardCopy className="w-4 h-4 text-emerald-100" />
-                        {copiedSheets ? 'COPIED!' : 'Copy for Sheets'}
-                      </button>
-                      <button
-                        onClick={handleCopyDivideOutput}
-                        className="px-6 py-2.5 bg-zinc-900 border border-zinc-800 hover:border-zinc-300 rounded-lg text-sm font-bold uppercase tracking-wider transition-all text-white shadow-lg flex items-center gap-2"
-                      >
-                        <ClipboardCopy className="w-4 h-4 text-zinc-400" />
-                        Copy Raw output
-                      </button>
-                    </div>
-                  </div>
-
-                  <DivideResultDisplay 
-                    data={divideResult} 
-                    searchQuery={searchQuery}
-                    onShowToast={showToast}
-                  />
-                </motion.section>
-              ) : (
-                <div className="p-12 border-2 border-dashed border-zinc-800 rounded-xl text-center bg-zinc-950/20">
-                  <Columns className="w-12 h-12 text-zinc-800 mx-auto mb-4" />
-                  <p className="text-zinc-650 font-medium max-w-sm mx-auto">
-                    Configure Session Data and Interval Mapping above, then click Generate to divide tags.
+                    Click Generate reorganized above to transform horizontal rows into vertical grouped records with proxies or process missing proxy reports.
                   </p>
                 </div>
               )}
