@@ -790,7 +790,14 @@ export default function App() {
       return;
     }
 
-    const query = `from:(${emails.join(' OR ')}) received:today isread:no`;
+    // Fisher-Yates shuffle to randomly reorder email addresses
+    const shuffledEmails = [...emails];
+    for (let i = shuffledEmails.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledEmails[i], shuffledEmails[j]] = [shuffledEmails[j], shuffledEmails[i]];
+    }
+
+    const query = `from:(${shuffledEmails.join(' OR ')}) received:today isread:no`;
     setGenerateFromsOutput(query);
     showToast("Outlook search query generated successfully!", "success");
   };
