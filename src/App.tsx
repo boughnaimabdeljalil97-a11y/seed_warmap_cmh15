@@ -774,6 +774,7 @@ export default function App() {
   // Generate Froms State
   const [generateFromsInput, setGenerateFromsInput] = useState('');
   const [generateFromsOutput, setGenerateFromsOutput] = useState('');
+  const [useYesterdayCondition, setUseYesterdayCondition] = useState(false);
 
   const handleGenerateFroms = () => {
     if (!generateFromsInput.trim()) {
@@ -790,14 +791,25 @@ export default function App() {
       return;
     }
 
-    // Fisher-Yates shuffle to randomly reorder email addresses
-    const shuffledEmails = [...emails];
-    for (let i = shuffledEmails.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [shuffledEmails[i], shuffledEmails[j]] = [shuffledEmails[j], shuffledEmails[i]];
-    }
+    const conditionSuffix = useYesterdayCondition
+      ? 'received>=yesterday isread:no'
+      : 'received:today isread:no';
 
-    const query = `from:(${shuffledEmails.join(' OR ')}) received:today isread:no`;
+    // Fisher-Yates shuffle to randomly reorder email addresses
+    const hasMultipleDistinct = new Set(emails).size > 1;
+    const shuffledEmails = [...emails];
+    let query = '';
+    let attempts = 0;
+
+    do {
+      for (let i = shuffledEmails.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffledEmails[i], shuffledEmails[j]] = [shuffledEmails[j], shuffledEmails[i]];
+      }
+      query = `from:(${shuffledEmails.join(' OR ')}) ${conditionSuffix}`;
+      attempts++;
+    } while (hasMultipleDistinct && query === generateFromsOutput && attempts < 10);
+
     setGenerateFromsOutput(query);
     showToast("Outlook search query generated successfully!", "success");
   };
@@ -814,6 +826,7 @@ export default function App() {
   const handleClearFroms = () => {
     setGenerateFromsInput('');
     setGenerateFromsOutput('');
+    setUseYesterdayCondition(false);
     showToast("Fields cleared!", "info");
   };
 
@@ -1620,6 +1633,18 @@ export default function App() {
                       placeholder="Paste email addresses here..."
                       className="w-full h-64 bg-zinc-950 border border-zinc-800 rounded-lg p-4 font-mono text-sm text-zinc-300 placeholder:text-zinc-750 focus:outline-none focus:border-blue-500/50 focus:ring-1 focus:ring-blue-500/20 transition-all resize-none shadow-inner"
                     />
+
+                    <label className="inline-flex items-center gap-2.5 pt-1 cursor-pointer select-none group w-fit">
+                      <input
+                        type="checkbox"
+                        checked={useYesterdayCondition}
+                        onChange={(e) => setUseYesterdayCondition(e.target.checked)}
+                        className="w-4 h-4 rounded border border-zinc-700 bg-zinc-950 accent-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                      />
+                      <span className="font-mono text-xs text-zinc-400 group-hover:text-zinc-200 transition-colors">
+                        received&gt;=yesterday isread:no
+                      </span>
+                    </label>
                   </div>
 
                   {/* Output Column */}
@@ -1680,10 +1705,10 @@ export default function App() {
                   {/* Clear Button */}
                   <button
                     onClick={handleClearFroms}
-                    disabled={!generateFromsInput && !generateFromsOutput}
+                    disabled={!generateFromsInput && !generateFromsOutput && !useYesterdayCondition}
                     className={`
                       px-8 py-4 rounded-xl flex items-center gap-2 font-display font-bold text-sm transition-all border
-                      ${(!generateFromsInput && !generateFromsOutput)
+                      ${(!generateFromsInput && !generateFromsOutput && !useYesterdayCondition)
                         ? 'bg-zinc-900 border-zinc-855 text-zinc-600 cursor-not-allowed'
                         : 'bg-zinc-900 border-zinc-800 hover:border-red-900/50 hover:bg-red-950/20 text-zinc-400 hover:text-red-400'}
                     `}
